@@ -56,6 +56,7 @@ pub struct Door {
 }
 
 struct Inner {
+    observers: Arc<stream::Observers>,
     server: Option<std::sync::Weak<dyn lk_agents_abi::worker::server_host::ServerConfiguration>>,
     /// The host's namespace, whose backend opens on first use.
     namespace: Arc<Namespace>,
@@ -96,6 +97,7 @@ impl A2ADoor for Door {
         Ok(Self {
             env: env.clone(),
             inner: Arc::new(Inner {
+                observers: Arc::default(),
                 server: server.as_ref().map(Arc::downgrade),
                 owner: namespace.a2a_tasks(),
                 namespace,
@@ -431,12 +433,19 @@ impl Inner {
                 }
             }
         };
-        let publisher = Arc::new(stream::Publisher::new(
+        let task_id = shortuuid("AST_");
+        let fresh = message.task_id.is_none();
+        let publisher = stream::Publisher::new(
             id.clone(),
             context.clone(),
             continuing,
             streaming.then_some(sender.clone()),
-        ));
+        );
+        let publisher = if fresh {
+            publisher.register(self.observers.clone(), task_id.clone())
+        } else {
+            Arc::new(publisher)
+        };
         let turn = Turn {
             server: self.server.clone(),
             namespace: Some(self.namespace.clone()),
@@ -455,11 +464,11 @@ impl Inner {
                 self.options.clone(),
             )
         };
-        let result = turn.run_message(message, None).await;
+        let result = turn.run_message(message, Some(task_id)).await;
         thread.close().await;
         match result {
             Ok(result) => {
-                publisher.finish(&result).await;
+                publisher.finish(&result.task).await;
                 let answer = rpc::sent(id, &result.task, &context, history);
                 Ok(if streaming { Vec::new() } else { vec![answer] })
             }

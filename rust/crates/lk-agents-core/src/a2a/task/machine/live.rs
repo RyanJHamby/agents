@@ -311,10 +311,15 @@ impl TaskMachine {
     }
 
     pub(super) fn commit_live_turn(&mut self) -> Operation {
-        self.turn.take();
+        // The original request can finish before the other live handlers.
+        let answer_task = self
+            .turn
+            .take()
+            .filter(|turn| turn.answer_task == self.task_id && self.live.turns.len() > 1)
+            .map(|turn| turn.answer_task);
         self.phase = Phase::Live(LiveStep::Commit);
         Operation::Commit {
-            answer_task: None,
+            answer_task,
             lease: LeaseAfterCommit::Keep,
             drained_id: self.rows.last().map(|row| row.id),
         }

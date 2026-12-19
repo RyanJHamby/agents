@@ -142,7 +142,12 @@ impl Turn {
             }
             Some(Read::Exact(output)) => {
                 let result = match &self.publisher {
-                    Some(publisher) => publisher.exact(&output.task_id, &output.message).await,
+                    Some(publisher) => {
+                        publisher
+                            .for_task(&output.task_id)
+                            .exact(&output.task_id, &output.message)
+                            .await
+                    }
                     None => Err(lk_agents_abi::errors::HostError::new(
                         "exact output requires a live A2A observer",
                     )),
@@ -151,7 +156,11 @@ impl Turn {
             }
             Some(Read::Event(event)) => {
                 if let Some(publisher) = &self.publisher {
-                    publisher.event(&event).await;
+                    use lk_agents_abi::a2a::turn::TurnEvent;
+                    let (TurnEvent::Progress { task_id, .. }
+                    | TurnEvent::Exact { task_id, .. }
+                    | TurnEvent::Token { task_id, .. }) = &event;
+                    publisher.for_task(task_id).event(&event).await;
                 }
             }
             Some(Read::Checkpoint) => {

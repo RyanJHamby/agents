@@ -465,7 +465,16 @@ impl Turn {
             }
             Operation::Checkpoint(task_ids) => call.checkpoint(&task_ids).await?,
             Operation::Commit { answer_task, lease, drained_id } => {
-                call.commit(CommitOptions { answer_task, lease, drained_id }).await?
+                let committed =
+                    call.commit(CommitOptions { answer_task, lease, drained_id }).await?;
+                if lease == LeaseAfterCommit::Keep
+                    && let Completion::Committed { task: Some(task), .. } = &committed
+                    && task.terminal()
+                    && let Some(publisher) = &self.publisher
+                {
+                    publisher.finish(task).await;
+                }
+                committed
             }
             Operation::Abandon { outcome, reason } => {
                 self.close_handler(call).await;
