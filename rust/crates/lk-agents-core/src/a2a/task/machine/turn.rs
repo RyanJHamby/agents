@@ -278,6 +278,7 @@ impl TaskMachine {
         };
         let partition_question = self.policy != Policy::Concurrent;
         let live = self.policy == Policy::Live;
+        let managed_working = self.live.report.as_ref().is_some_and(|report| report.working);
         let own_task = self.task_id.clone();
         let turn = self.turning();
         let out = turn.output.take().unwrap_or_default();
@@ -298,10 +299,20 @@ impl TaskMachine {
             now: turn.at,
             ids,
         });
-        let settled = match settled {
+        let mut settled = match settled {
             Ok(settled) => settled,
             Err(error) => return self.fail(error, now),
         };
+        // A managed progress report keeps its handler. Only a handler that
+        // returned Working with no run left has answered its observer.
+        if managed_working {
+            for transition in &mut settled.transitions {
+                if transition.task_id == turn.answer_task && transition.status == TaskState::Working
+                {
+                    transition.patch.answered = false;
+                }
+            }
+        }
         // A live continuation answers with the task it continues, even when this request
         // drained its own message: the receipt only points there.
         let own_continuation =

@@ -266,3 +266,18 @@ fn live_poll_skips_rows_already_picked_up_before_the_first_commit() {
         Some(Operation::Pickup("task_B".into()))
     );
 }
+
+#[test]
+fn managed_progress_leaves_the_task_open_for_its_live_handler() {
+    let mut machine = machine();
+    let source = admit(&mut machine, "task_A");
+    let mut progress = report(&source);
+    progress.working = true;
+    let Some(Operation::Stage(stage)) = machine.managed_turn(progress, Duration::ZERO).unwrap()
+    else {
+        panic!("managed progress should be staged")
+    };
+    let update = stage.transitions.iter().find(|t| t.task_id == "task_A").unwrap();
+    assert_eq!(update.status, TaskState::Working);
+    assert!(!update.patch.answered);
+}
