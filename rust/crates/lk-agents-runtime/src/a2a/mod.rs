@@ -117,6 +117,7 @@ impl Call {
 
     /// Applies a turn's staged edits, task rows, journal entries and end to the open run.
     async fn stage(&mut self, staged: Stage) -> Result<Completion, StorageError> {
+        let live_commit = self.handlers.values().any(Handler::awaiting_live_commit);
         let run = self.run()?;
         for edit in staged.edits {
             edit.apply(run.history_mut());
@@ -127,7 +128,14 @@ impl Call {
         for event in staged.events {
             run.events().append(event);
         }
-        if let Some(end) = staged.end {
+        if let Some(mut end) = staged.end {
+            // Overlapping managed handlers can both register the same empty
+            // context. The first commit already installed that exact revision.
+            if live_commit && end.app_writes.is_empty() {
+                end.scope_writes.retain(|write| {
+                    !write.scope.fields.is_empty() || !run.context_scopes().contains(&write.scope)
+                });
+            }
             end_run(run, end);
         }
         Ok(Completion::Done)
